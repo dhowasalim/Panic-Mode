@@ -39,22 +39,19 @@ def llm(prompt):
 
 # ---------------------------------------------------------------- Lab 1: label the passages
 def format_passages(passages):
-    """EMPTY: number the passages for the prompt, so the LLM can cite them as [1], [2], ...
+    """Format passages with numbered citations."""
 
-    passages: the list from search_docs() (dicts with "source", "chunk", "text", ...).
-    Returns: ONE str, the blocks joined with a blank line ("\n\n"). Each block is a header line, a new
-    line, then the passage text. Numbering starts at 1:
-        [1] (source: 01-05_Attendance_And_Withdrawal.txt, chunk 0)
-        Article Nine: a student must attend ...
+    blocks = []
 
-        [2] (source: 32_Transcripts_From_Outside_Dhahran.txt, chunk 1)
-        Each transcript costs SAR 11.50 ...
-    An empty list gives "".
-    """
-    # 1. For n, passage in enumerate(passages, start=1):
-    #      block = f"[{n}] (source: {passage['source']}, chunk {passage['chunk']})\n{passage['text']}"
-    # 2. Return "\n\n".join(blocks).
-    raise NotImplementedError("write format_passages()")
+    for n, passage in enumerate(passages, start=1):
+        block = (
+            f"[{n}] (source: {passage['source']}, "
+            f"chunk {passage['chunk']})\n"
+            f"{passage['text']}"
+        )
+        blocks.append(block)
+
+    return "\n\n".join(blocks)
 
 
 # ---------------------------------------------------------------- Lab 2: prompt + LLM
@@ -83,52 +80,75 @@ def build_prompt(question, passages):
 
 
 def answer_naive(question, k=3):
-    """EMPTY: search, then answer from the passages. No checks yet (no score threshold, no citations).
+    """Search documents and generate an answer without validation."""
 
-    Returns: the LLM's reply, one str.
-    """
-    # 1. passages = search_docs(question, k)      (the k best chunks; search_docs comes from rag.py)
-    # 2. Return llm(build_prompt(question, passages)).
-    raise NotImplementedError("write answer_naive()")
+    passages = search_docs(question, k)
 
+    return llm(build_prompt(question, passages))
 
 # ---------------------------------------------------------------- Lab 3: citations
 def extract_citations(answer_text, passages):
-    """EMPTY: find every [n] in the answer and map it back to its passage.
+    """Extract valid citations and map them to their sources."""
 
-    Returns: a list of dicts, in the order the numbers first appear, each number once:
-        "... 20% [1] ... [3] ... [1]"  ->  [{"n": 1, "source": "01-05_Attendance_And_Withdrawal.txt", "chunk": 0},
-                                           {"n": 3, "source": ..., "chunk": ...}]
-    "n" is an int. A number with no passage (0, or bigger than len(passages)) is NOT in the list: print
-    the warning below for it instead, because the model made it up.
-    """
-    # 1. numbers = dict.fromkeys(int(n) for n in re.findall(r"\[(\d+)\]", answer_text))   (in order, no repeats)
-    # 2. For each n: if not 1 <= n <= len(passages):
-    #        print(f"Warning: the answer cites [{n}], but there are only {len(passages)} passages: "
-    #              "the model made it up.")
-    #    and go on to the next number.
-    # 3. Otherwise passage = passages[n - 1] (lists start at 0, citations at 1); append
-    #    {"n": n, "source": passage["source"], "chunk": passage["chunk"]}.
-    # 4. Return the list.
-    raise NotImplementedError("write extract_citations()")
+    numbers = dict.fromkeys(
+        int(n) for n in re.findall(r"\[(\d+)\]", answer_text)
+    )
+
+    citations = []
+
+    for n in numbers:
+        if not 1 <= n <= len(passages):
+            print(
+                f"Warning: the answer cites [{n}], "
+                f"but there are only {len(passages)} passages: "
+                "the model made it up."
+            )
+            continue
+
+        passage = passages[n - 1]
+
+        citations.append({
+            "n": n,
+            "source": passage["source"],
+            "chunk": passage["chunk"]
+        })
+
+    return citations
 
 
 # ---------------------------------------------------------------- the fix: answer() with two layers of honesty
 def answer(question, k=None):
-    """EMPTY: search -> filter -> LLM -> cited answer, or "I don't know". Two layers of honesty:
-    layer 1 (this code) skips the LLM when no passage is close enough; layer 2 (the prompt's last rule)
-    makes the LLM say I_DONT_KNOW when the passages lack the answer.
+    """Search, filter, generate an answer, and extract citations."""
 
-    k: how many chunks to search for (None = config.TOP_K).
-    Returns: a dict with exactly these keys (mini_test, diagnose, the smoke test and the chat use them):
-        {"answer": str, "citations": [ {"n", "source", "chunk"}, ... ], "passages": [the passages used]}
-    """
-    # 1. passages = search_docs(question, k)
-    # 2. Layer 1: keep only the passages with passage["score"] >= config.MIN_SCORE (read it here, every call).
-    #    If none are left: return {"answer": I_DONT_KNOW, "citations": [], "passages": []} WITHOUT calling the LLM.
-    # 3. reply = llm(build_prompt(question, passages))      (with the kept passages only)
-    # 4. Return {"answer": reply, "citations": extract_citations(reply, passages), "passages": passages}.
-    raise NotImplementedError("write answer()")
+    # Step 1: Search documents
+    passages = search_docs(question, k)
+
+    # Step 2: Keep only passages above the minimum score
+    passages = [
+        passage
+        for passage in passages
+        if passage["score"] >= config.MIN_SCORE
+    ]
+
+    # Step 3: Refuse to answer if no relevant passages were found
+    if not passages:
+        return {
+            "answer": I_DONT_KNOW,
+            "citations": [],
+            "passages": []
+        }
+
+    # Step 4: Generate an answer using the retrieved passages
+    reply = llm(build_prompt(question, passages))
+
+    # Step 5: Extract valid citations
+    citations = extract_citations(reply, passages)
+
+    return {
+        "answer": reply,
+        "citations": citations,
+        "passages": passages
+    }
 
 
 # ---------------------------------------------------------------- mini-test: does our assistant pass?

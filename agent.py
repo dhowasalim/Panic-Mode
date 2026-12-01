@@ -9,22 +9,73 @@ import llm
 import rag
 import tools
 
-# TODO 1-3: add these rules to the prompt below.
-# 1. Call search_docs before answering a document question.
-# 2. Cite sources like [01-05_Attendance_And_Withdrawal.txt#3].
-# 3. Answer "{i_dont_know}" when the tools cannot help.
-SYSTEM_PROMPT = """You are a helpful assistant. Use the tools to answer questions.
+
+SYSTEM_PROMPT = """You are Panic Mode, an AI Exam Preparation Assistant.
+
+Your goal is to help students prepare for exams efficiently using their uploaded course materials.
+
+You have access to tools that help you retrieve lecture information, calculate remaining exam time, and create or update study plans.
+
+GENERAL RULES:
+1. Be helpful, clear, concise, and supportive.
+2. Use simple language that students can easily understand.
+3. Never invent information or pretend to know something that is not supported by the available documents.
+4. When answering course-related questions, ALWAYS call search_docs first.
+5. Base course explanations and study recommendations on retrieved lecture materials.
+6. Cite document sources using the exact source format returned by search_docs.
+7. If the documents do not contain enough information, say "{i_dont_know}".
+
+AVAILABLE TOOLS:
 
 {tools}
 
-Rules:
-- Use a tool when it helps; otherwise answer directly.
+TOOL USAGE:
 
-Reply with ONE JSON object and nothing else:
-- tool call: {"tool": "<tool name>", "args": {...}}
-- answer:    {"answer": "<your answer>"}
+- search_docs:
+  Use this tool before answering questions about course content, lecture concepts, definitions, or exam topics.
+
+- get_time_remaining:
+  Use this tool when the student asks how much time remains until the exam.
+  Use the exam date and time provided by the student.
+
+- generate_study_plan:
+  Use this tool when the student requests a new study plan.
+  Identify the topics from the uploaded course materials.
+  Use the student's weak topics and available study hours.
+  Make sure the plan covers the requested topics.
+
+- update_study_plan:
+  Use this tool when the student reports completed topics or changes in available study time.
+  Redistribute the remaining hours across unfinished topics.
+  Give weak topics higher priority.
+
+STUDY PLANNING RULES:
+1. Never create a study plan without knowing the available study hours.
+2. Never include completed topics in an updated plan.
+3. Do not allocate more hours than the student has available.
+4. Explain the priority of each topic.
+5. Recommend short breaks during long study sessions.
+6. Do not claim that previous exams predict future exam questions.
+
+RESPONSE STYLE:
+- Use clear headings and bullet points when useful.
+- Keep explanations focused on the student's question.
+- Present study plans in an organized format.
+- Be encouraging, especially when the student is stressed about an upcoming exam.
+
+RESPONSE FORMAT:
+
+Reply with ONE valid JSON object and nothing else.
+
+For a tool call:
+{"tool": "<tool_name>", "args": {...}}
+
+For a final answer:
+{"answer": "<your answer>"}
+
+Do not include Markdown code fences around the JSON.
+Do not call a tool unnecessarily.
 """
-
 
 def system_prompt():
     # .replace() is safer than .format(): the prompt is full of { } brackets
@@ -40,6 +91,8 @@ def parse_reply(text):
     if not isinstance(data, dict):
         raise ValueError("your JSON must be an object")
     # TODO 4: also require an "answer" or a "tool" key.
+    if "answer" not in data and "tool" not in data:
+        raise ValueError("your JSON must contain an 'answer' or 'tool' key")
     return data
 
 
@@ -50,6 +103,8 @@ def log_event(event, **details):
     config.LOG_FILE.parent.mkdir(exist_ok=True)
     record = {"time": datetime.now().isoformat(timespec="seconds"), "event": event, **details}
     # TODO 5: append json.dumps(record) as one line to config.LOG_FILE.
+    with config.LOG_FILE.open("a", encoding="utf-8") as file:
+        file.write(json.dumps(record, ensure_ascii=False) + "\n")
 
 
 def run_conversation(question, *, system_prompt, history, max_steps, chat, parse_reply,
@@ -135,12 +190,16 @@ def run_agent(question, history=None):
     recent_history = (history or [])[-2 * config.MAX_HISTORY_TURNS:]
 
     def should_stop(started, result):
-        # TODO 6: return "timeout" when the configured task limit has elapsed.
-        return None
+        elapsed = time.monotonic() - started
 
+        if elapsed >= config.TASK_TIMEOUT:
+            return "timeout"
+
+        return None
+             
     def execute_tool(action):
         # TODO 7: run the validated tool and return its output to the shared loop.
-        raise NotImplementedError("TODO 7: run the validated tool and return its output")
+        return tools.run_tool(action)
 
     result = run_conversation(
         question,

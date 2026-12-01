@@ -16,11 +16,46 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import agent
 import config
 import rag
+from pathlib import Path
+from urllib.parse import unquote
 
 DIST = config.ROOT / "frontend" / "dist"  # the built React app
 PORT = int(os.environ.get("PORT", "8000"))
 _lock = threading.Lock()  # one question at a time: the store and free LLM tiers are not built for parallel calls
 
+def get_lectures():
+    documents = rag.load_documents(config.CORPUS_DIR)
+    store = rag.get_store(rebuild=True)
+
+    lectures = []
+
+    for doc in documents:
+        name = doc["source"]
+        title = Path(name).stem.replace("_", " ").replace("-", " ")
+
+        chunks = [
+            chunk for chunk in store["chunks"]
+            if chunk["source"] == name
+        ]
+
+        topics = [
+            line.strip("# ").strip()
+            for line in doc["text"].splitlines()
+            if line.strip().startswith("#")
+        ]
+
+        lectures.append({
+            "name": name,
+            "title": title,
+            "chunks": len(chunks),
+            "topics": topics
+        })
+
+    return {
+        "lectures": lectures,
+        "folder": str(config.CORPUS_DIR),
+        "custom": len(lectures) > 0
+    }
 
 class ChatHandler(BaseHTTPRequestHandler):
     def _send(self, status, body, content_type):
@@ -36,8 +71,19 @@ class ChatHandler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path == "/api/health":
-            self._send_json(200, {"ok": True, "chunks": len(rag.get_store()["chunks"]),
-                                  "corpus": config.CORPUS_DIR.name, "provider": config.LLM_PROVIDER})
+            self._send_json(200, {
+                "ok": True,
+                "chunks": len(rag.get_store()["chunks"]),
+                "corpus": config.CORPUS_DIR.name,
+                "provider": config.LLM_PROVIDER
+            })
+
+        elif self.path == "/api/lectures":
+            try:
+                self._send_json(200, get_lectures())
+            except Exception as e:
+                self._send_json(500, {"error": str(e)})
+
         else:
             self._send_static()
 
@@ -90,5 +136,5 @@ class ChatHandler(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     print(f"Building the index for {config.CORPUS_DIR} (first run downloads the embedding model) ...")
     rag.get_store()
-    print(f"KFUPM chat ready: http://localhost:{PORT}  (Ctrl+C to stop)")
+    print(f"Panic mode chat ready: http://localhost:{PORT}  (Ctrl+C to stop)")
     ThreadingHTTPServer(("127.0.0.1", PORT), ChatHandler).serve_forever()

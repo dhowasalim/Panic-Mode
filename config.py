@@ -66,7 +66,7 @@ MAX_OUTPUT_TOKENS = 800      # longest reply we accept (models that "think" firs
 #   data/kfupm_pdf         the original PDFs
 # Or set the CORPUS_DIR environment variable, e.g. CORPUS_DIR=data/kfupm_structured, without editing this file.
 import os
-CORPUS_DIR = ROOT / os.environ.get("CORPUS_DIR", "data/kfupm_raw")
+CORPUS_DIR = ROOT / os.environ.get("CORPUS_DIR", "data/Lectures")
 DEADLINES_FILE = ROOT / "data" / "deadlines.csv"   # the table behind the get_deadline tool
 
 # Small (90 MB) and fast, English only. It reads at most 256 tokens per chunk (about 130 words of our
@@ -88,6 +88,7 @@ AGENT_TIMEOUT_SECONDS = 120  # most time the agent may spend on ONE question
 MAX_HISTORY_TURNS = 3        # earlier questions + answers the agent remembers in a conversation
 VERBOSE = True               # print every step the agent takes
 LOG_FILE = ROOT / "logs" / "agent_log.jsonl"   # Session 2: one line per agent event
+TASK_TIMEOUT = 60
 
 # ------------------------------------------------------------
 # 4. Evaluation  (Session 5)
